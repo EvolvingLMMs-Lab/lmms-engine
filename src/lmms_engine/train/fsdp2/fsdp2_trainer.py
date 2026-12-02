@@ -200,13 +200,26 @@ class FSDP2SFTTrainer:
         torch.cuda.empty_cache()
 
     def prepare_optimizer(self):
-        self.optimizer = torch.optim.AdamW(
-            self.fsdp2_model.parameters(),
-            lr=self.args.learning_rate,
-            weight_decay=self.args.weight_decay,
-            betas=(self.args.adam_beta1, self.args.adam_beta2),
-            eps=self.args.adam_epsilon,
-        )
+        if self.args.use_muon:
+            from lmms_engine.utils.muon_utils import Muon, build_muon_param_groups
+
+            params_groups = build_muon_param_groups(
+                self.fsdp2_model,
+                learning_rate=self.args.learning_rate,
+                weight_decay=self.args.weight_decay,
+                adam_beta1=self.args.adam_beta1,
+                adam_beta2=self.args.adam_beta2,
+                adam_epsilon=self.args.adam_epsilon,
+            )
+            self.optimizer = Muon(params_groups, defaults=dict(lr=self.args.learning_rate))
+        else:
+            self.optimizer = torch.optim.AdamW(
+                self.fsdp2_model.parameters(),
+                lr=self.args.learning_rate,
+                weight_decay=self.args.weight_decay,
+                betas=(self.args.adam_beta1, self.args.adam_beta2),
+                eps=self.args.adam_epsilon,
+            )
 
     def prepare_scheduler(
         self,
