@@ -449,7 +449,11 @@ class MiniCPMO(MiniCPMOPreTrainedModel):
             if len(audio_embeddings) > 0:
                 audio_bounds = data["audio_bounds"]
 
-                if self.config.stream_input:
+                # lmms-engine fix: honour the ``stream_input`` argument instead
+                # of ``self.config.stream_input`` (the released checkpoint sets
+                # it for the inference-time streaming path, which asserts
+                # bs == 1).
+                if stream_input:
                     assert bs == 1, "audio stream_input mode only support batch size 1"
                     for i in range(bs):
                         audio_embs = torch.cat(audio_embeddings[i], dim=0).to(
@@ -463,39 +467,41 @@ class MiniCPMO(MiniCPMOPreTrainedModel):
                             ]
                             audio_start_pos += audio_len
                 else:
+                    # lmms-engine fix: the per-sample scatter must run for
+                    # every sample in the batch (upstream leaked the loop
+                    # variable and only scattered the last sample).
                     for i in range(bs):
                         audio_embs = audio_embeddings[i]
                         bounds = audio_bounds[i]
 
-                    one_to_one_match = len(audio_embs) == len(bounds) and all(
-                        embs.shape[0] == int(bound[1] - bound[0]) for embs, bound in zip(audio_embs, bounds)
-                    )
+                        one_to_one_match = len(audio_embs) == len(bounds) and all(
+                            embs.shape[0] == int(bound[1] - bound[0]) for embs, bound in zip(audio_embs, bounds)
+                        )
 
-                    if one_to_one_match:
-                        for embs, bound in zip(audio_embs, bounds):
-                            input_embeddings[i, bound[0] : bound[1]] = embs.to(
+                        if one_to_one_match:
+                            for embs, bound in zip(audio_embs, bounds):
+                                input_embeddings[i, bound[0] : bound[1]] = embs.to(
+                                    device=input_embeddings.device,
+                                    dtype=input_embeddings.dtype,
+                                )
+                        else:
+                            flat_audio_embs = torch.cat(audio_embs, dim=0).to(
                                 device=input_embeddings.device,
                                 dtype=input_embeddings.dtype,
                             )
-                    else:
-                        flat_audio_embs = torch.cat(audio_embs, dim=0).to(
-                            device=input_embeddings.device,
-                            dtype=input_embeddings.dtype,
-                        )
 
-                        total_bound_len = sum(int(bound[1] - bound[0]) for bound in bounds)
+                            total_bound_len = sum(int(bound[1] - bound[0]) for bound in bounds)
 
-                        if flat_audio_embs.shape[0] != total_bound_len:
-                            raise ValueError(
-                                f"Audio total length mismatch: {flat_audio_embs.shape[0]} != {total_bound_len}"
-                            )
+                            if flat_audio_embs.shape[0] != total_bound_len:
+                                raise ValueError(
+                                    f"Audio total length mismatch: {flat_audio_embs.shape[0]} != {total_bound_len}"
+                                )
 
-                        offset = 0
-                        for bound in bounds:
-                            audio_len = int(bound[1] - bound[0])
-                            input_embeddings[i, bound[0] : bound[1]] = flat_audio_embs[offset : offset + audio_len]
-                            offset += audio_len
-
+                            offset = 0
+                            for bound in bounds:
+                                audio_len = int(bound[1] - bound[0])
+                                input_embeddings[i, bound[0] : bound[1]] = flat_audio_embs[offset : offset + audio_len]
+                                offset += audio_len
         elif self.training:
             for i in range(bs):
                 # dummy audio_embedings
@@ -2081,11 +2087,10 @@ class MiniCPMOForTraining(MiniCPMO):
             chunk_length=self.config.audio_chunk_length,
         )
 
-        if position_ids is None:
-            position_ids = (
-                torch.arange(input_ids.shape[1], device=input_ids.device).unsqueeze(0).expand(input_ids.shape[0], -1)
-            )
-        if position_ids.dtype != torch.int64:
+        # position_ids stays None when not provided: the inner Qwen3 model
+        # derives it from cache_position, and the varlen ops (rmpad / liger)
+        # require their own [1, seq] layout rather than a [bs, seq] one.
+        if position_ids is not None and position_ids.dtype != torch.int64:
             position_ids = position_ids.long()
 
         return self.llm(
