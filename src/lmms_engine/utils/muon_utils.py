@@ -1,5 +1,6 @@
+import re
 from collections import deque
-from typing import Protocol
+from typing import Dict, List, Protocol
 
 import torch
 import triton
@@ -326,6 +327,108 @@ class SingelDeviceWork:
 
     def finish(self):
         pass
+
+
+def get_decay_parameter_names(model: "torch.nn.Module") -> List[str]:
+    """Mirror ``transformers.Trainer.get_decay_parameter_names``.
+
+    Returns the names of the parameters weight decay should be applied to
+    (all weights except biases and norm layers).
+    """
+    forbidden_name_patterns = [r"bias", r"layernorm", r"rmsnorm", r"(?:^|\.)norm(?:$|\.)", r"_norm(?:$|\.)"]
+    try:
+        from transformers.pytorch_utils import get_parameter_names
+
+        return get_parameter_names(model, [torch.nn.LayerNorm], forbidden_name_patterns)
+    except (TypeError, ImportError):  # older/newer transformers argument or location changes
+        patterns = [re.compile(x) for x in forbidden_name_patterns]
+        return [name for name, _ in model.named_parameters() if not any(p.search(name) for p in patterns)]
+
+
+def build_muon_param_groups(
+    model: "torch.nn.Module",
+    learning_rate: float,
+    weight_decay: float,
+    adam_beta1: float = 0.9,
+    adam_beta2: float = 0.999,
+    adam_epsilon: float = 1e-8,
+) -> List[Dict]:
+    """Split trainable parameters into Muon / AdamW optimizer groups.
+
+    2D hidden-state matrices (attention / MLP projections) go to Muon;
+    everything else (embeddings, norms, lm_head, biases, tower weights the
+    name patterns exclude) stays on AdamW.  Weight decay is applied to the
+    parameters ``get_decay_parameter_names`` returns (matrices), not to
+    biases / norms.
+
+    Shared by the HF trainer and the FSDP2 trainer so ``use_muon`` behaves
+    identically on both paths.
+    """
+    decay_parameters = get_decay_parameter_names(model)
+    decay_muon_params_list = []
+    decay_adam_params_list = []
+    no_decay_muon_params_list = []
+    no_decay_adam_params_list = []
+    for name, param in model.named_parameters():
+        if not param.requires_grad:
+            continue
+        patterns = [
+            "emb",
+            "norm",
+            "lm_head",
+            "bias",
+            "wte",
+            "wpe",
+            "output",
+            "a_proj",
+            "b_proj",
+            "conv1d",
+            "rotary",
+        ]
+        param_weight_decay = weight_decay if name in decay_parameters else 0.0
+        use_muon = (param.ndim == 2) and (not (any(pattern in name for pattern in patterns)))
+        param.use_muon = use_muon
+        if use_muon and param_weight_decay > 0.0:
+            decay_muon_params_list.append(param)
+        elif use_muon and param_weight_decay == 0.0:
+            no_decay_muon_params_list.append(param)
+        elif not use_muon and param_weight_decay > 0.0:
+            decay_adam_params_list.append(param)
+        elif not use_muon and param_weight_decay == 0.0:
+            no_decay_adam_params_list.append(param)
+
+    return [
+        {
+            "params": decay_muon_params_list,
+            "use_muon": True,
+            "lr": learning_rate,
+            "momentum": 0.95,
+            "weight_decay": weight_decay,
+        },
+        {
+            "params": no_decay_muon_params_list,
+            "use_muon": True,
+            "lr": learning_rate,
+            "momentum": 0.95,
+            "weight_decay": 0.0,
+        },
+        {
+            "params": decay_adam_params_list,
+            "use_muon": False,
+            "lr": learning_rate,
+            "betas": (adam_beta1, adam_beta2),
+            "eps": adam_epsilon,
+            "weight_decay": weight_decay,
+        },
+        {
+            "params": no_decay_adam_params_list,
+            "use_muon": False,
+            "lr": learning_rate,
+            "betas": (adam_beta1, adam_beta2),
+            "eps": adam_epsilon,
+            "weight_decay": 0.0,
+        },
+    ]
 
 
 class Muon(torch.optim.Optimizer):
