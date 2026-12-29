@@ -4,9 +4,9 @@ from .bagel_processor import BagelDataProcessor
 from .base_qwen2_5_processor import BaseQwen2_5_DataProcessor
 from .config import ProcessorConfig
 from .llava_onevision2_processor import LlavaOnevision2DataProcessor
-from .minicpmo_processor import MiniCPMODataProcessor
 from .llava_processor import LLaVADataProcessor
 from .llava_video_processor import LLaVAVideoDataProcessor
+from .minicpmo_processor import MiniCPMODataProcessor
 from .nanovlm_processor import NanovlmDataProcessor
 from .pure_text_processor import PureTextDataProcessor
 from .qwen2_5_omni_processor import Qwen2_5OmniDataProcessor

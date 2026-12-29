@@ -54,8 +54,8 @@ def compute_lm_loss(
         use_rmpad: when True, shift inside each packed seq using ``seq_lens``.
         seq_lens: cumulative seq lens of packed sequences (rmpad metadata).
         word_idx: indices into the flattened padded ``labels`` for unpadding.
-        kwargs: forwarded model kwargs; we look for ``num_items_in_batch`` to
-            decide reduction mode.
+        kwargs: forwarded model kwargs; a missing or ``None`` value for
+            ``num_items_in_batch`` uses the mean over valid tokens.
 
     Returns:
         Scalar loss tensor.
@@ -92,7 +92,8 @@ def compute_lm_loss(
     shift_hidden = shift_hidden.view(-1, hidden_size)
     shift_labels = shift_labels.view(-1)
 
-    reduction = "sum" if "num_items_in_batch" in kwargs else "mean"
+    num_items_in_batch = kwargs.get("num_items_in_batch")
+    reduction = "sum" if num_items_in_batch is not None else "mean"
     if sp_size > 1:
         reduction = "none"
 
@@ -118,6 +119,6 @@ def compute_lm_loss(
         loss = torch.sum(loss) / (num_valid_tokens + 1e-8)
 
     if reduction == "sum":
-        loss = loss / kwargs["num_items_in_batch"]
+        loss = loss / num_items_in_batch
 
     return loss
