@@ -185,6 +185,22 @@ class MiniCPMOConfig(Qwen3Config):
     model_type = "minicpmo"
     keys_to_ignore_at_inference = ["past_key_values"]
 
+    @classmethod
+    def from_dict(cls, config_dict, **kwargs):
+        """Dispatch MiniCPM-o 5.5 checkpoints to the 5.5 config class.
+
+        Both generations declare ``"model_type": "minicpmo"`` in their
+        config.json.  The 5.5 checkpoint carries ``text_model_type`` (its
+        backbone is Qwen3.5-MoE) and ``"version": "5.0"``; route those to
+        :class:`lmms_engine.models.minicpmo55.configuration_minicpmo.MiniCPMOConfig`
+        so ``AutoConfig.from_pretrained`` resolves the right architecture.
+        """
+        if "text_model_type" in config_dict or str(config_dict.get("version", "")) == "5.0":
+            from lmms_engine.models.minicpmo55 import MiniCPMO55Config
+
+            return MiniCPMO55Config.from_dict(config_dict, **kwargs)
+        return super().from_dict(config_dict, **kwargs)
+
     default_vision_config = {
         "hidden_size": 1152,
         "image_size": 980,

@@ -1,6 +1,7 @@
 from lmms_engine.utils.import_utils import is_transformers_version_greater_or_equal_to
 
 is_transformers_5 = is_transformers_version_greater_or_equal_to("5.0.0")
+is_transformers_5_20 = is_transformers_version_greater_or_equal_to("5.20.0")
 
 from .aero import AeroConfig, AeroForConditionalGeneration, AeroProcessor
 from .aero_realtime import (
@@ -13,9 +14,11 @@ from .bagel import Bagel, BagelConfig
 from .config import ModelConfig
 from .llava_onevision import apply_liger_kernel_to_llava_onevision
 from .llava_onevision2 import apply_liger_kernel_to_llava_onevision2
-from .minicpmo import MiniCPMOConfig
-from .minicpmo import MiniCPMOForTraining
-from .minicpmo import MiniCPMOProcessor
+from .minicpmo import MiniCPMOConfig, MiniCPMOForTraining, MiniCPMOProcessor
+
+if is_transformers_5_20:
+    from .minicpmo55 import MiniCPMO55Config, MiniCPMO55ForTraining
+
 from .monkey_patch import MONKEY_PATCHER
 from .nanovlm import NanovlmConfig, NanovlmForConditionalGeneration
 from .qwen2 import apply_liger_kernel_to_qwen2
@@ -88,6 +91,14 @@ __all__ = [
     "SiTConfig",
     "SiT",
 ]
+
+if is_transformers_5_20:
+    __all__.extend(
+        [
+            "MiniCPMO55Config",
+            "MiniCPMO55ForTraining",
+        ]
+    )
 
 if not is_transformers_5:
     from .dream_dllm import DreamDLLMConfig, DreamDLLMForMaskedLM

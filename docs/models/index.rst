@@ -23,3 +23,4 @@ Documentation for available models and model architectures.
    llava_onevision1_5
    llava_onevision2
    minicpmo
+   minicpmo55
