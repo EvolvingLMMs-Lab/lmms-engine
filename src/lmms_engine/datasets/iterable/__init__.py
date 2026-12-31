@@ -3,6 +3,8 @@ from .bagel_iterable_dataset import BagelIterableDataset
 from .base_iterable_dataset import BaseIterableDataset
 from .fineweb_edu_dataset import FinewebEduDataset
 from .llava_ov2_iterable_dataset import LlavaOv2IterableDataset
+from .minicpmo55_iterable_dataset import MiniCPMO55IterableDataset
+from .minicpmo55_timeline_iterable_dataset import MiniCPMO55TimelineIterableDataset
 from .minicpmo_iterable_dataset import MiniCPMOIterableDataset
 from .minicpmo_realtime_iterable_dataset import MiniCPMORealtimeIterableDataset
 from .multimodal_iterable_dataset import MultiModalIterableDataset
@@ -20,4 +22,6 @@ __all__ = [
     "LlavaOv2IterableDataset",
     "Qwen3VLIterableDataset",
     "QwenOmniIterableDataset",
+    "MiniCPMO55IterableDataset",
+    "MiniCPMO55TimelineIterableDataset",
 ]

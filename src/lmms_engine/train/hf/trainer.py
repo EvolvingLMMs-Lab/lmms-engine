@@ -232,8 +232,13 @@ class Trainer(HFTrainer):
         # If using the Ulysses SP, we skip to prepare the dataloader
         if self.args.sp_ulysses_degree > 1:
             return dataloader
-        else:
-            return self.accelerator.prepare(dataloader)
+        # Iterable datasets shard themselves across data-parallel ranks (and
+        # workers); ``accelerator.prepare`` would wrap them in
+        # ``IterableDatasetShard`` and shard a second time.  The batches are
+        # moved to the device by ``Trainer._prepare_inputs`` anyway.
+        if isinstance(dataset, torch.utils.data.IterableDataset):
+            return dataloader
+        return self.accelerator.prepare(dataloader)
 
     def get_batch_samples(self, epoch_iterator, num_batches, device):
         if self.args.sp_ulysses_degree > 1:

@@ -11,6 +11,10 @@ from ..models import ModelConfig
 class TrainingArguments(transformers.TrainingArguments):
     use_muon: Optional[bool] = False
     freeze_modules: Optional[List[str]] = None
+    # PEFT LoRA on top of the loaded model: any ``peft.LoraConfig`` keyword
+    # (e.g. r, lora_alpha, target_modules, modules_to_save) plus ``fp32_modules``
+    # listing modules cast to float32 before the adapters are installed.
+    lora_config: Optional[Dict[str, Any]] = None
     use_rmpad: Optional[bool] = False
     fsdp2: Optional[bool] = False
     reduce_dtype: Optional[str] = "bfloat16"

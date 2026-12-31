@@ -1,0 +1,109 @@
+# MiniCPM-o 5.5 Duplex / Agent Timeline Training Configuration
+#
+# Trains the O5 slot protocol: listen / speak decisions, agent tool calls and
+# returns, external interruptions, reference audio and (optionally) TTS
+# teacher forcing on the spoken slots.  One JSONL row is a whole session.
+# See docs/models/minicpmo55.md for the timeline format.
+#
+# Override paths at launch time:
+#   model_config.load_from_pretrained_path=/path/to/MiniCPM-o-5_5
+#   dataset_config.processor_config.processor_name=/path/to/MiniCPM-o-5_5
+#   dataset_config.datasets.0.path=/path/to/timeline.jsonl
+#   dataset_config.datasets.0.data_folder=/path/to/media/root
+
+trainer_type: hf_trainer
+
+dataset_config:
+  dataset_type: minicpmo55_timeline_iterable
+  dataset_format: yaml
+  dataset_path: null
+  processor_config:
+    processor_name: openbmb/MiniCPM-o-5_5
+    processor_type: minicpmo55
+
+  datasets:
+    - path: null
+      data_folder: null
+      data_type: jsonl
+
+  shuffle: true
+  eval_dataset_path: null
+  object_storage: none
+  bucket_name: null
+
+  packing: false
+  filter_overlong: false
+  max_length: null
+
+  video_backend: decord
+  fps: 1.0
+
+  extra_kwargs:
+    speech: false          # TTS targets for audio-only sessions
+    video_speech: false    # TTS targets for sessions with frames / video
+    max_length: 8192
+
+trainer_args:
+  output_dir: ./output/minicpmo55_timeline
+  do_train: true
+  do_eval: false
+  eval_strategy: 'no'
+  per_device_train_batch_size: 1
+  gradient_accumulation_steps: 1
+  learning_rate: 1.0e-05
+  weight_decay: 0.0
+  adam_beta1: 0.9
+  adam_beta2: 0.999
+  adam_epsilon: 1.0e-08
+  max_grad_norm: 1.0
+  num_train_epochs: 1
+  max_steps: 1000             # hf_trainer + iterable datasets need a positive max_steps
+  lr_scheduler_type: cosine
+  warmup_ratio: 0.03
+  logging_steps: 1
+  save_strategy: steps
+  save_steps: 500
+  save_total_limit: 2
+  save_safetensors: true
+  bf16: true
+  tf32: true
+  seed: 42
+  dataloader_num_workers: 4
+  dataloader_drop_last: true
+  remove_unused_columns: false
+  report_to: []
+  gradient_checkpointing: true
+
+  fsdp2: false
+  sp_ulysses_degree: 1
+  # Mixed-modality batches leave some modalities' parameters unused.
+  ddp_find_unused_parameters: true
+
+  # MiniCPM-o specific: PEFT LoRA on the language Q/V projections (rank 4,
+  # alpha 8 as in the reference recipe).  Audio / speech modes (see
+  # docs/models/minicpmo55.md):
+  #   audio encoder LoRA  -> target_modules: '(llm\.model|apm)\.layers\.\d+\.self_attn\.[qv]_proj'
+  #   audio projection    -> modules_to_save: [audio_projection_layer]
+  #                          fp32_modules: [audio_projection_layer]
+  #   speech decoder LoRA -> target_modules: '(llm\.model|tts\.model)\.layers\.\d+\.self_attn\.[qv]_proj'
+  lora_config:
+    r: 4
+    lora_alpha: 8
+    lora_dropout: 0.0
+    target_modules: 'llm\.model\.layers\.\d+\.self_attn\.[qv]_proj'
+  use_rmpad: false
+  use_liger_kernel: false
+  print_batch_input_steps: 5
+
+model_config:
+  extra_kwargs: {}
+  load_from_pretrained_path: openbmb/MiniCPM-o-5_5
+  load_from_config: null
+  attn_implementation: sdpa
+  model_type: minicpmo55
+  torch_dtype: bfloat16
+  overwrite_config: null
+  monkey_patch_kwargs: null
+
+config_yaml: null
+extra_kwargs: null

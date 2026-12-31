@@ -1,3 +1,5 @@
+from lmms_engine.utils.import_utils import is_transformers_version_greater_or_equal_to
+
 from .aero_processor import AeroDataProcessor
 from .aero_realtime_processor import AeroRealtimeDataProcessor
 from .bagel_processor import BagelDataProcessor
@@ -5,6 +7,10 @@ from .base_qwen2_5_processor import BaseQwen2_5_DataProcessor
 from .config import ProcessorConfig
 from .llava_onevision2_processor import LlavaOnevision2DataProcessor
 from .minicpmo_processor import MiniCPMODataProcessor
+
+if is_transformers_version_greater_or_equal_to("5.20.0"):
+    from .minicpmo55_processor import MiniCPMO55DataProcessor
+
 from .llava_processor import LLaVADataProcessor
 from .llava_video_processor import LLaVAVideoDataProcessor
 from .nanovlm_processor import NanovlmDataProcessor
@@ -41,3 +47,6 @@ __all__ = [
     "LlavaOnevision2DataProcessor",
     "MiniCPMODataProcessor",
 ]
+
+if is_transformers_version_greater_or_equal_to("5.20.0"):
+    __all__.append("MiniCPMO55DataProcessor")

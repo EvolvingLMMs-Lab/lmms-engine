@@ -60,6 +60,7 @@ class TrainRunner:
             self.eval_dataset = None
         self.train_dataset = self._build_train_dataset()
         self._apply_monkey_patch()
+        self._apply_lora()
         self.trainer = self._build_trainer()
 
     def _build_model(self):
@@ -124,6 +125,22 @@ class TrainRunner:
             MONKEY_PATCHER.apply_monkey_patch_to_instance(self.model, **kwargs)
         except Exception as e:
             logger.error(f"Error applying monkey patch: {e}. Skip monkey patch.")
+
+    def _apply_lora(self):
+        """Wrap the model with PEFT LoRA adapters when ``lora_config`` is set."""
+        lora_config = self.config.trainer_args.lora_config
+        if not lora_config:
+            return
+        from peft import LoraConfig, get_peft_model
+
+        lora_config = dict(lora_config)
+        # Modules that are fully fine-tuned through ``modules_to_save`` keep
+        # float32 master weights: cast them before PEFT clones the module so
+        # the trainable copy (and its optimizer state) is float32 as well.
+        for module_name in lora_config.pop("fp32_modules", None) or []:
+            self.model.get_submodule(module_name).float()
+        self.model = get_peft_model(self.model, LoraConfig(**lora_config))
+        self.model.print_trainable_parameters()
 
     def _build_train_dataset(self):
         dataset_cls = DATASET_MAPPING[self.train_dataset_config.dataset_type]
@@ -193,8 +210,9 @@ class TrainRunner:
                 )
 
         if self.config.trainer_args.freeze_modules:
+            model = self.model.get_base_model() if hasattr(self.model, "get_base_model") else self.model
             for modules in self.config.trainer_args.freeze_modules:
-                cls = reduce(lambda o, k: getattr(o, k, None), modules.split("."), self.model)
+                cls = reduce(lambda o, k: getattr(o, k, None), modules.split("."), model)
                 if cls is not None:
                     for param in cls.parameters():
                         param.requires_grad = False
@@ -223,7 +241,7 @@ class TrainRunner:
         """Collects the state dict and dump to disk."""
         trainer.accelerator.wait_for_everyone()
         torch.cuda.synchronize()
-        check_only_save_mm_adapter = self.config.trainer_args.only_save_mm_adapter
+        check_only_save_mm_adapter = getattr(self.config.trainer_args, "only_save_mm_adapter", False)
         logger.info(f"Only save projectors: {check_only_save_mm_adapter}")
 
         if check_only_save_mm_adapter:
@@ -255,6 +273,10 @@ class TrainRunner:
             # For fsdp we merge the shards into a single checkpoint after the training is done
             if trainer.processing_class is not None:
                 trainer.processing_class.save_pretrained(output_dir)
+            return
+        if hasattr(trainer.model, "peft_config"):
+            # PEFT adapters are saved through ``save_pretrained`` (adapter only).
+            trainer.save_model(output_dir)
             return
 
         state_dict = trainer.model.state_dict()
